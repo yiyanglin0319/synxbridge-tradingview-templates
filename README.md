@@ -1,5 +1,7 @@
 # synxbridge-tradingview-templates
 
+[![CI](https://github.com/yiyanglin0319/synxbridge-tradingview-templates/actions/workflows/ci.yml/badge.svg)](https://github.com/yiyanglin0319/synxbridge-tradingview-templates/actions/workflows/ci.yml)
+
 Educational TradingView alert JSON templates and a **standalone local** MetaTrader 5 expert advisor. The Python helper receives a webhook-style JSON message on `127.0.0.1` only, writes it to a file, and the expert shows how to parse that file and place or close orders on **this** terminal.
 
 > **Compilation and testing status:** The example MetaTrader 5 expert advisor (`ea/LocalWebhookReceiverEA.mq5`) has **not** been compiled and has **not** been live-tested in this repository. Please compile it yourself in MetaEditor, then test on a **demo** account first, with `InpDryRun=true`.
@@ -160,7 +162,7 @@ ruff check tools tests
 ruff format --check tools tests
 ```
 
-The same checks can be run locally, plus ShellCheck on `examples/curl_tests.sh`. A GitHub Actions workflow is prepared and will be added once it can be published. See [CONTRIBUTING.md](CONTRIBUTING.md).
+CI on GitHub Actions runs the same checks, plus ShellCheck on `examples/curl_tests.sh`. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
 
@@ -173,6 +175,8 @@ This project is for education and local experimentation. It is **not financial a
 ---
 
 # 繁體中文說明
+
+[![CI](https://github.com/yiyanglin0319/synxbridge-tradingview-templates/actions/workflows/ci.yml/badge.svg)](https://github.com/yiyanglin0319/synxbridge-tradingview-templates/actions/workflows/ci.yml)
 
 這是一套教學用的 TradingView 快訊 JSON 範本，加上一個**只在本機運作**的 MetaTrader 5 示範程式。Python 小工具只在 `127.0.0.1` 接收 webhook 風格的 JSON，寫成檔案；EA 再讀取該檔案，示範如何在**眼前這台**終端機下單或平倉。
 
