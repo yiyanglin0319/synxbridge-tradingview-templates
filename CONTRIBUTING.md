@@ -33,7 +33,7 @@ If you change `examples/curl_tests.sh`, also run [ShellCheck](https://www.shellc
 shellcheck examples/curl_tests.sh
 ```
 
-The GitHub Actions workflow in `.github/workflows/ci.yml` runs the same checks.
+A GitHub Actions workflow (`.github/workflows/ci.yml`) is prepared to run the same checks once it is published.
 
 ## Pull requests
 

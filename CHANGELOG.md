@@ -8,7 +8,7 @@ All notable changes to this project are documented in this file.
 
 - JSON Schema for alert messages (`schema/alert.schema.json`) and `tools/validate_templates.py`.
 - Unit and HTTP tests for the local receiver (parsing, shared-secret checks, bad JSON, unknown actions, body-size limits, bind-address policy, and the seven bundled templates).
-- GitHub Actions CI: Ruff, pytest, schema validation, and ShellCheck.
+- A GitHub Actions workflow (Ruff, pytest, schema validation, and ShellCheck) is prepared; publishing it requires a login that can update workflow files.
 - CONTRIBUTING, SECURITY, CHANGELOG, issue and pull-request templates, and a code of conduct.
 - README quick start, architecture diagram, template reference, safety notes, and an educational / not-financial-advice disclaimer, in English and Traditional Chinese.
 
