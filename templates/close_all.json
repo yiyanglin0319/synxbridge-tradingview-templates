@@ -1,0 +1,5 @@
+{
+  "secret": "YOUR_LOCAL_SECRET",
+  "symbol": "{{ticker}}",
+  "action": "close_all"
+}

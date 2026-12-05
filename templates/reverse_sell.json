@@ -1,0 +1,8 @@
+{
+  "secret": "YOUR_LOCAL_SECRET",
+  "symbol": "{{ticker}}",
+  "action": "reverse_sell",
+  "lots": 0.1,
+  "sl": 300,
+  "tp": 500
+}
