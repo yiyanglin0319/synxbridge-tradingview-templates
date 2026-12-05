@@ -1,12 +1,73 @@
 # synxbridge-tradingview-templates
 
-> **Compilation and testing status:** The example MetaTrader 5 expert advisor (`ea/LocalWebhookReceiverEA.mq5`) has **not** been compiled and has **not** been live-tested. Please compile it yourself in MetaEditor, then test on a **demo** account first.
+[![CI](https://github.com/yiyanglin0319/synxbridge-tradingview-templates/actions/workflows/ci.yml/badge.svg)](https://github.com/yiyanglin0319/synxbridge-tradingview-templates/actions/workflows/ci.yml)
 
-Educational TradingView alert JSON templates and a **standalone local** MetaTrader 5 expert advisor that shows how to parse a webhook-style JSON message and place or close orders on the terminal in front of you.
+Educational TradingView alert JSON templates and a **standalone local** MetaTrader 5 expert advisor. The Python helper receives a webhook-style JSON message on `127.0.0.1` only, writes it to a file, and the expert shows how to parse that file and place or close orders on **this** terminal.
+
+> **Compilation and testing status:** The example MetaTrader 5 expert advisor (`ea/LocalWebhookReceiverEA.mq5`) has **not** been compiled and has **not** been live-tested in this repository. Please compile it yourself in MetaEditor, then test on a **demo** account first, with `InpDryRun=true`.
 
 This repository does **not** connect to SynxBridge production servers. It does **not** include production keys, private webhook URLs, account logins, or any internal engine.
 
+**This is educational software, not financial advice.** Trading involves a risk of loss. The MIT license provides no warranty. Do not use this on a live account until you have compiled it, tested it on a demo account, and understood every order it can send.
+
 SynxBridge itself is a separate, already-live SaaS product: [https://synxbridge.com](https://synxbridge.com). If you are a SynxBridge customer, please use the alert message generated inside your account on the official website. These files are a teaching starting point for people who want to study the public JSON shape or experiment on a local demo terminal.
+
+This repository is developed with the help of Grok (Grok Bots and Grok Build). Human review is still required, and you must compile and test the expert advisor yourself.
+
+---
+
+## Five-minute quick start
+
+These steps only exercise the local Python receiver. They do not place trades.
+
+1. Clone this repository and open a terminal in the project folder.
+2. Start the receiver. It will refuse to bind to any address other than loopback:
+
+   ```bash
+   python3 tools/local_webhook_receiver.py --out-dir ./signals
+   ```
+
+3. In a second terminal, from the same project folder, post the buy template:
+
+   ```bash
+   curl -sS -X POST http://127.0.0.1:8765/signal \
+     -H "Content-Type: application/json" \
+     --data @templates/buy.json
+   ```
+
+4. You should see `{"ok": true, "file": "signal_....json"}`. Check `signals/latest.json`. To also validate every bundled template:
+
+   ```bash
+   pip install -r requirements-dev.txt
+   python3 tools/validate_templates.py
+   pytest -q
+   ```
+
+5. Optional, on your own MetaTrader 5 demo terminal: copy `ea/LocalWebhookReceiverEA.mq5` into `MQL5/Experts`, compile it in MetaEditor (`F7`), attach it to a demo chart with `InpDryRun=true`, and copy `signals/latest.json` to `MQL5/Files/LocalWebhookSignal.json` (or turn on the expert's localhost poll and allow WebRequest only for `http://127.0.0.1`).
+
+TradingView on the internet **cannot** reach `127.0.0.1`. This project deliberately does not include a public tunnel.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph local [Your computer]
+    Curl["curl or another local client"]
+    RX["local_webhook_receiver.py<br/>127.0.0.1 only"]
+    File["signals/latest.json<br/>or MQL5/Files"]
+    EA["LocalWebhookReceiverEA.mq5<br/>DryRun recommended"]
+    MT5["This MT5 terminal only"]
+    Curl -->|POST JSON| RX
+    RX -->|write file| File
+    File -->|OnTimer read| EA
+    EA -->|market / close / reverse| MT5
+  end
+  TV["TradingView in the cloud"] -.->|"cannot reach 127.0.0.1<br/>no tunnel is included"| RX
+```
+
+You can also skip the Python helper and drop a JSON file directly into the terminal's `MQL5/Files` folder.
 
 ---
 
@@ -14,10 +75,13 @@ SynxBridge itself is a separate, already-live SaaS product: [https://synxbridge.
 
 | Path | Purpose |
 | --- | --- |
-| `templates/` | Ready-to-copy TradingView alert bodies: buy, sell, close long, close short, close all, and a **demo-only** reverse (flip) action. |
-| `ea/LocalWebhookReceiverEA.mq5` | A lightweight MT5 expert advisor that reads a local JSON file and demonstrates the order flow. |
-| `tools/local_webhook_receiver.py` | A localhost-only HTTP helper that writes posted JSON to a file the EA can read. It never forwards requests anywhere else. |
-| `examples/` | `curl` commands for local testing. |
+| `templates/` | Ready-to-copy alert bodies: buy, sell, close long, close short, close all, and a **demo-only** reverse (flip) action. |
+| `schema/alert.schema.json` | JSON Schema for those templates. |
+| `tools/validate_templates.py` | Validates every `templates/*.json` file against the schema. |
+| `tools/local_webhook_receiver.py` | Localhost-only HTTP helper. It never forwards requests. |
+| `ea/LocalWebhookReceiverEA.mq5` | Teaching expert that reads a local JSON file and demonstrates the order flow. |
+| `examples/curl_tests.sh` | Posts every bundled template to a running local receiver. |
+| `tests/` | Unit and HTTP tests for the receiver, schema, and templates. |
 | `LICENSE` | MIT. |
 
 ---
@@ -39,12 +103,12 @@ The field names below follow the **public** example in the SynxBridge user guide
 
 | Field | Required | Notes |
 | --- | --- | --- |
-| `secret` | Yes | A password **you** choose and type into the EA input. Do not reuse a production webhook secret. Replace `YOUR_LOCAL_SECRET` before use. |
-| `symbol` | Yes | In TradingView you may use `{{ticker}}`. The symbol must exist on your MT5 broker, or you must edit it to the broker's name. |
+| `secret` | Yes | A password **you** choose. Put the same value in the EA input `InpSecret`. Do not reuse a production webhook secret. Replace `YOUR_LOCAL_SECRET` before use. The receiver also accepts `--expected-secret` or the `LOCAL_WEBHOOK_SECRET` environment variable. |
+| `symbol` | Yes, except `close_all` may omit it | In TradingView you may use `{{ticker}}`. The symbol must exist on your MT5 broker, or you must edit it to the broker's name. The demo EA strips an exchange prefix such as `FX:`. |
 | `action` | Yes | See the table below. |
-| `lots` | For entries and reverse | Volume in lots, for example `0.1`. Not needed for close actions. |
-| `sl` / `tp` | Optional | In this demo they are **broker points**. The public guide's example is: 300 points on gold means a 3.00 price move, when one point is 0.01. Close signals do not need them. |
-| `account` | Optional | If present, the EA compares it with the terminal's current login and rejects the signal on mismatch. Leave it out unless you want that check. Never put a real login in a shared file. |
+| `lots` | For entries and reverse | Volume in lots, for example `0.1`. Not needed for close actions. The EA caps volume with `InpMaxLots` and normalises to the broker's volume step. |
+| `sl` / `tp` | Optional | In this demo they are **broker points**. The public guide's example is: 300 points on gold means a 3.00 price move, when one point is 0.01. Close signals do not need them. The EA also rejects stops that are closer than the broker's minimum stop or freeze level. |
+| `account` | Optional | If present, the EA compares it with the terminal's current login and rejects a mismatch. Leave it out unless you want that check. Never put a real login in a shared file. |
 
 ### Actions
 
@@ -64,72 +128,104 @@ Create **separate** TradingView alerts for entry and exit (for example one `buy`
 
 ---
 
-## Local test flow (no official servers)
-
-1. In MetaEditor, open `ea/LocalWebhookReceiverEA.mq5` and compile it. Attach the expert to a **demo** chart.
-2. In the EA inputs, set `InpSecret` to the same value you will put in the JSON `secret` field, and confirm `InpDryRun` is `true` for the first tests.
-3. Copy the compiled file path in mind: the EA reads `LocalWebhookSignal.json` from the terminal's `MQL5/Files` folder (or the Common files folder if you enable that input).
-4. Run the local receiver **bound to 127.0.0.1 only**:
-
-```bash
-python3 tools/local_webhook_receiver.py --out-dir ./signals
-```
-
-5. POST a template (see `examples/curl_tests.sh`), then copy or write the resulting JSON to the Files folder the EA is watching. On the next timer tick, the EA parses the file and either logs the intended order (`InpDryRun=true`) or sends it.
-
-TradingView cannot reach `127.0.0.1` from the internet. This demo does not include a public tunnel, and it will not send your alerts to any third-party or SynxBridge URL. If you later expose your own HTTPS endpoint, that is your responsibility; do not point it at anyone else's server.
-
----
-
 ## Installing the expert advisor
 
 1. Copy `LocalWebhookReceiverEA.mq5` into your terminal's `MQL5/Experts` folder.
-2. Compile it in MetaEditor (`F7`).
-3. Allow the expert to trade. If you enable the optional localhost poll, also allow WebRequest for `http://127.0.0.1` in Tools → Options → Expert Advisors. The EA refuses any host other than `127.0.0.1`.
-4. Start with `InpDryRun=true` on a demo account.
+2. Compile it in MetaEditor (`F7`). This repository does not ship a compiled `.ex5`.
+3. Allow the expert to trade. If you enable the optional localhost poll, also allow WebRequest for `http://127.0.0.1` only, in Tools → Options → Expert Advisors. The EA refuses any host other than `127.0.0.1`.
+4. Start with `InpDryRun=true` on a demo account. Choose your own `InpSecret` (at least 8 characters; the built-in placeholder is rejected).
+5. The EA uses its magic number (`InpMagic`) when opening and when closing, so it will not close positions opened by something else. Slippage is `InpDeviationPoints`. Filling mode is chosen from the symbol's allowed filling flags.
 
-### Compilation status
-
-This `.mq5` file has **not** been compiled or live-tested in this draft package. A MetaEditor binary happened to exist on the author's machine, but no working Wine/`metaeditor` command-line compile path was available, so no `.ex5` is shipped. Please compile it yourself in MetaEditor and test only on a demo account.
+See [ea/COMPILE_NOTES.md](ea/COMPILE_NOTES.md) for why this tree is source-only.
 
 ---
 
 ## Safety notes
 
-- Trading involves risk of loss. This is educational software, with no warranty, as stated in the MIT license.
+- Bind address: the Python receiver only listens on `127.0.0.1`, `localhost`, or `::1`. It refuses `0.0.0.0` and any other interface.
+- Request size: POST bodies larger than 16,384 bytes are rejected.
+- Shared secret: optional on the receiver (`--expected-secret` / `LOCAL_WEBHOOK_SECRET`); required in the JSON. Secrets are not written to the receiver's logs.
+- The EA defaults to dry-run, caps lots, checks the symbol, magic number, spread (optional), and stop levels, and does not call any remote host other than the optional `http://127.0.0.1` poll.
 - Never commit real secrets, broker logins, or private webhook URLs.
-- The EA caps volume with `InpMaxLots` and only closes positions that use its magic number.
-- `tools/local_webhook_receiver.py` only binds to `127.0.0.1` (or `localhost` / `::1`). It refuses any other address, including `0.0.0.0`.
+- Do not point this expert or the Python helper at SynxBridge production URLs, or at anyone else's server.
+- If you later expose your own HTTPS endpoint, that is your responsibility. This demo does not include a public tunnel.
 
 ---
 
-## Licence
+## Development
+
+```bash
+pip install -r requirements-dev.txt
+python3 tools/validate_templates.py
+pytest -q
+ruff check tools tests
+ruff format --check tools tests
+```
+
+CI on GitHub Actions runs the same checks, plus ShellCheck on `examples/curl_tests.sh`. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+---
+
+## Licence and disclaimer
 
 MIT. See [LICENSE](LICENSE).
+
+This project is for education and local experimentation. It is **not financial advice**, **not a managed trading service**, and **not** the SynxBridge production platform. You are responsible for how you use it.
 
 ---
 
 # 繁體中文說明
 
-> **編譯與實測狀況：** EA 範例（`ea/LocalWebhookReceiverEA.mq5`）還沒經過編譯和實測。請使用者自行在 MetaEditor 編譯，並先用模擬帳戶測試。
+[![CI](https://github.com/yiyanglin0319/synxbridge-tradingview-templates/actions/workflows/ci.yml/badge.svg)](https://github.com/yiyanglin0319/synxbridge-tradingview-templates/actions/workflows/ci.yml)
 
-這是一套教學用的 TradingView 快訊 JSON 範本，加上一個**只在本機運作**的 MetaTrader 5 示範程式，用來說明如何解析 webhook 風格的 JSON，並在眼前這台終端機下單或平倉。
+這是一套教學用的 TradingView 快訊 JSON 範本，加上一個**只在本機運作**的 MetaTrader 5 示範程式。Python 小工具只在 `127.0.0.1` 接收 webhook 風格的 JSON，寫成檔案；EA 再讀取該檔案，示範如何在**眼前這台**終端機下單或平倉。
+
+> **編譯與實測狀況：** EA 範例（`ea/LocalWebhookReceiverEA.mq5`）還沒經過編譯，也還沒在交易帳戶上實測。請使用者自行在 MetaEditor 編譯，並先用**模擬帳戶**、把 `InpDryRun` 設成 `true` 測試。
 
 這個專案**不會**連到 SynxBridge 的正式伺服器，也**不含**正式環境的金鑰、私人 webhook 網址、帳戶登入資料或任何內部引擎。
 
+**本軟體僅供教學，不是投資建議。** 交易有虧損風險，MIT 授權不提供任何保證。在正式帳戶使用前，請先自行編譯、在模擬帳戶測試，並完全了解它會送出哪些指令。
+
 SynxBridge 本身是另一套已經上線的 SaaS 產品，網站是 [https://synxbridge.com](https://synxbridge.com)。若您是 SynxBridge 的使用者，請直接用官網帳戶裡產生的快訊訊息。這裡的檔案是給想研究公開 JSON 格式、或想在本機模擬帳戶上練習的人當起點。
 
-## 裡面有什麼
+本專案在開發時有使用 Grok（Grok Bot 與 Grok Build）協助撰寫與檢查。即便如此，仍須由使用者自行編譯、測試並判斷是否使用。
 
-| 路徑 | 用途 |
-| --- | --- |
-| `templates/` | 可直接複製的快訊內容：多、空、平多、平空、全部平倉，以及**僅供本機示範**的翻向。 |
-| `ea/LocalWebhookReceiverEA.mq5` | 輕量 MT5 示範程式，讀取本機 JSON 檔並示範下單流程。 |
-| `tools/local_webhook_receiver.py` | 只綁在本機的 HTTP 小工具，把收到的 JSON 寫成檔案給 EA 讀取，不會再轉送到別的地方。 |
-| `examples/` | 本機測試用的 `curl` 指令。 |
-| `LICENSE` | MIT 授權。 |
+## 五分鐘快速開始
 
-## 快訊 JSON 格式
+以下步驟只測試本機 Python 接收程式，**不會**下單。
+
+1. 複製本專案，在專案資料夾打開終端機。
+2. 啟動接收程式。它只接受迴路位址，拒絕綁到其他網卡：
+
+   ```bash
+   python3 tools/local_webhook_receiver.py --out-dir ./signals
+   ```
+
+3. 另開一個終端機，送出買進範本：
+
+   ```bash
+   curl -sS -X POST http://127.0.0.1:8765/signal \
+     -H "Content-Type: application/json" \
+     --data @templates/buy.json
+   ```
+
+4. 應會看到 `{"ok": true, "file": "signal_....json"}`，並可在 `signals/latest.json` 檢查內容。若要一次核對全部範本：
+
+   ```bash
+   pip install -r requirements-dev.txt
+   python3 tools/validate_templates.py
+   pytest -q
+   ```
+
+5. 若要在自己的 MT5 **模擬帳戶**繼續試：把 `ea/LocalWebhookReceiverEA.mq5` 放到 `MQL5/Experts`，用 MetaEditor 按 `F7` 編譯，掛到圖表並把 `InpDryRun` 設成 `true`，再把 `signals/latest.json` 複製到 `MQL5/Files/LocalWebhookSignal.json`。
+
+TradingView 沒辦法從網際網路連到你電腦的 `127.0.0.1`。本專案故意不含對外隧道，也不會把快訊送到任何第三方或 SynxBridge 網址。
+
+## 架構
+
+請見上方的流程圖：本機的 curl 把 JSON 送到只聽 `127.0.0.1` 的接收程式，寫成檔案後由 EA 讀取，並只在這台 MT5 終端機下單。你也可以略過 Python，直接把 JSON 放到 `MQL5/Files`。
+
+## 快訊欄位與動作
 
 欄位名稱跟 SynxBridge 公開教學裡的例子一致。這裡的值都只是占位，不是真實資料。
 
@@ -137,24 +233,14 @@ SynxBridge 本身是另一套已經上線的 SaaS 產品，網站是 [https://sy
 
 `reverse_buy`、`reverse_sell` 是本專案自行加上的教學用翻向動作（先平掉反向部位，再朝新方向開倉），**不是**公開教學裡列出的正式動作，請勿當成正式產品的 API。
 
-## 本機測試（不會連到正式系統）
+## 安全注意事項
 
-1. 用 MetaEditor 開啟並編譯 `ea/LocalWebhookReceiverEA.mq5`，掛到**模擬帳戶**的圖表上。
-2. 在 EA 參數把 `InpSecret` 設成你要寫在 JSON 裡的同一個密碼，第一次請先把 `InpDryRun` 設成 `true`，只記錄、不下單。
-3. 用下面的指令在本機啟動接收程式（預設只接受 `127.0.0.1`）：
+- 接收程式只綁在 `127.0.0.1`／`localhost`／`::1`，拒絕 `0.0.0.0`。
+- POST 內容超過 16,384 位元組會被拒絕。
+- JSON 必須有 `secret`；接收程式可再加上 `--expected-secret` 或環境變數 `LOCAL_WEBHOOK_SECRET`。密鑰不會寫進接收程式的日誌。
+- EA 預設只記錄不下單，會限制手數、檢查商品名稱、魔術號、停損距離，且除了可選的 `http://127.0.0.1` 輪詢外，不會連到其他主機。
+- 請勿把真實密鑰、券商登入或私人 webhook 網址提交到版本庫，也請勿指向 SynxBridge 正式系統或別人的伺服器。
 
-```bash
-python3 tools/local_webhook_receiver.py --out-dir ./signals
-```
+## 授權
 
-4. 再依 `examples/curl_tests.sh` 送出一筆範本，把產生的 JSON 放到 EA 監看的 `MQL5/Files` 資料夾。下一個計時週期，EA 就會解析並依設定記錄或下單。
-
-TradingView 沒辦法從網際網路連到你電腦的 `127.0.0.1`。本專案故意不含對外隧道，也不會把快訊送到任何第三方或 SynxBridge 網址。若你之後自己架了公開的 HTTPS 端點，風險由你自行負責；請不要指向別人的伺服器。
-
-## 編譯狀況
-
-這份草稿**尚未編譯，也尚未在交易帳戶上實測**。作者的環境裡雖有 MetaEditor 的執行檔，但沒有可用的命令列編譯方式，因此不附上 `.ex5`。請你在 MetaEditor 自行編譯，並只在模擬帳戶測試。
-
-## 授權與風險
-
-MIT 授權，詳見 [LICENSE](LICENSE)。交易有虧損風險，本軟體僅供教學，不提供任何保證。請勿把真實密鑰、券商登入或私人 webhook 網址提交到版本庫。
+MIT 授權，詳見 [LICENSE](LICENSE)。本專案只供教學與本機實驗，**不是投資建議**，也**不是** SynxBridge 正式平台。如何使用由你自己負責。

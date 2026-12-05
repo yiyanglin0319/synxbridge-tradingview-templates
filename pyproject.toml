@@ -1,0 +1,28 @@
+[project]
+name = "synxbridge-tradingview-templates"
+version = "0.2.0"
+description = "Educational TradingView alert JSON templates and a local-only MT5 webhook demo."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+authors = [{ name = "SynxBridge" }]
+
+[project.optional-dependencies]
+dev = [
+  "jsonschema>=4.23",
+  "pytest>=8.0",
+  "ruff>=0.8",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tools"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+src = ["tools", "tests"]
+exclude = [".venv"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]

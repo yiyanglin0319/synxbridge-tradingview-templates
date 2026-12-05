@@ -1,0 +1,20 @@
+name: Feature request
+description: Suggest an improvement that stays local and educational
+title: "[feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: Please keep suggestions compatible with a localhost-only demo. Do not request a connection to SynxBridge production systems.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+    validations:
+      required: true

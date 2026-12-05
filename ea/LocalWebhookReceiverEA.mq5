@@ -5,11 +5,11 @@
 //|                                                                  |
 //| This expert does not connect to SynxBridge (or any other)        |
 //| production server. Do not enter production webhook URLs here.    |
-//| MIT License. Not compiled or live-tested in the draft package.   |
+//| MIT License. Source-only in this repository; not compiled here.  |
 //+------------------------------------------------------------------+
 #property copyright "SynxBridge"
-#property link      ""
-#property version   "1.00"
+#property link      "https://github.com/yiyanglin0319/synxbridge-tradingview-templates"
+#property version   "0.20"
 #property description "Local teaching demo: read alert JSON and place or close orders on this terminal. Does not connect to SynxBridge servers."
 #property strict
 
@@ -47,16 +47,22 @@ int OnInit()
       Print("Init failed: InpTimerSeconds must be at least 1.");
       return(INIT_PARAMETERS_INCORRECT);
      }
+   if(InpFileName == "")
+     {
+      Print("Init failed: InpFileName must not be empty.");
+      return(INIT_PARAMETERS_INCORRECT);
+     }
    if(InpEnableLocalHttp && !IsLocalhostUrl(InpLocalHttpUrl))
      {
       Print("Init failed: localhost poll is only allowed for http://127.0.0.1/... Refusing any other host.");
       return(INIT_PARAMETERS_INCORRECT);
      }
 
-   Trade.SetExpertMagicNumber((int)InpMagic);
+   Trade.SetExpertMagicNumber((long)InpMagic);
    Trade.SetDeviationInPoints(InpDeviationPoints);
+   Trade.SetAsyncMode(false);
    EventSetTimer(InpTimerSeconds);
-   Print("LocalWebhookReceiverEA started. DryRun=", InpDryRun,
+   Print("LocalWebhookReceiverEA v0.20 started. DryRun=", InpDryRun,
          " file=", InpFileName,
          " common=", InpUseCommonFolder,
          ". This EA does not connect to SynxBridge production servers.");
@@ -209,7 +215,6 @@ string JsonGetString(const string json, const string key, const string fallback)
         }
       return(acc);
      }
-   // number or bare word, read until comma / brace
    string acc = "";
    while(i < n)
      {
@@ -229,6 +234,77 @@ double JsonGetNumber(const string json, const string key, const double fallback)
    if(StringLen(raw) == 0)
       return(fallback);
    return(StringToDouble(raw));
+  }
+
+//+------------------------------------------------------------------+
+bool TradingIsAllowed(const string symbol, string &err)
+  {
+   if(!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED))
+     {
+      err = "terminal trading is not allowed";
+      return(false);
+     }
+   if(!MQLInfoInteger(MQL_TRADE_ALLOWED))
+     {
+      err = "expert trading is not allowed";
+      return(false);
+     }
+   if(StringLen(symbol) == 0)
+      return(true);
+   long mode = SymbolInfoInteger(symbol, SYMBOL_TRADE_MODE);
+   if(mode == SYMBOL_TRADE_MODE_DISABLED)
+     {
+      err = "trading is disabled for " + symbol;
+      return(false);
+     }
+   return(true);
+  }
+
+//+------------------------------------------------------------------+
+void ApplyFillingMode(const string symbol)
+  {
+   const long modes = SymbolInfoInteger(symbol, SYMBOL_FILLING_MODE);
+   if((modes & SYMBOL_FILLING_IOC) == SYMBOL_FILLING_IOC)
+      Trade.SetTypeFilling(ORDER_FILLING_IOC);
+   else if((modes & SYMBOL_FILLING_FOK) == SYMBOL_FILLING_FOK)
+      Trade.SetTypeFilling(ORDER_FILLING_FOK);
+   else
+      Trade.SetTypeFilling(ORDER_FILLING_RETURN);
+  }
+
+//+------------------------------------------------------------------+
+bool StopsAreValid(const string symbol, const double price, const double sl, const double tp, string &err)
+  {
+   if(sl <= 0.0 && tp <= 0.0)
+      return(true);
+   double point = SymbolInfoDouble(symbol, SYMBOL_POINT);
+   if(point <= 0)
+     {
+      err = "invalid point size";
+      return(false);
+     }
+   int stops  = (int)SymbolInfoInteger(symbol, SYMBOL_TRADE_STOPS_LEVEL);
+   int freeze = (int)SymbolInfoInteger(symbol, SYMBOL_TRADE_FREEZE_LEVEL);
+   int min_pts = MathMax(stops, freeze);
+   if(sl > 0.0)
+     {
+      int dist = (int)MathRound(MathAbs(price - sl) / point);
+      if(dist < min_pts)
+        {
+         err = "stop loss is closer than the broker stop or freeze level";
+         return(false);
+        }
+     }
+   if(tp > 0.0)
+     {
+      int dist = (int)MathRound(MathAbs(price - tp) / point);
+      if(dist < min_pts)
+        {
+         err = "take profit is closer than the broker stop or freeze level";
+         return(false);
+        }
+     }
+   return(true);
   }
 
 //+------------------------------------------------------------------+
@@ -257,7 +333,6 @@ bool ProcessSignalJson(const string json, string &err)
    string symbol = JsonGetString(json, "symbol", "");
    StringTrimLeft(symbol);
    StringTrimRight(symbol);
-   // TradingView {{ticker}} may include an exchange prefix such as FX:XAUUSD
    int colon = StringFind(symbol, ":");
    if(colon >= 0)
       symbol = StringSubstr(symbol, colon + 1);
@@ -272,6 +347,8 @@ bool ProcessSignalJson(const string json, string &err)
       err = "symbol not found on this broker: " + symbol;
       return(false);
      }
+   if(!TradingIsAllowed(symbol, err))
+      return(false);
 
    double lots = JsonGetNumber(json, "lots", 0);
    double sl_pts = JsonGetNumber(json, "sl", 0);
@@ -336,6 +413,8 @@ double NormalizeVolume(const string symbol, double lots, string &err)
    int digits = 2;
    if(vstep < 0.01)
       digits = 3;
+   if(vstep < 0.001)
+      digits = 4;
    return(NormalizeDouble(lots, digits));
   }
 
@@ -363,6 +442,8 @@ bool OpenMarket(const string symbol, const ENUM_ORDER_TYPE type,
    if(!SpreadOk(symbol, err))
       return(false);
 
+   ApplyFillingMode(symbol);
+
    MqlTick tick;
    if(!SymbolInfoTick(symbol, tick))
      {
@@ -379,6 +460,8 @@ bool OpenMarket(const string symbol, const ENUM_ORDER_TYPE type,
       tp = (type == ORDER_TYPE_BUY) ? price + tp_pts * point : price - tp_pts * point;
    sl = sl > 0 ? NormalizeDouble(sl, digits) : 0.0;
    tp = tp > 0 ? NormalizeDouble(tp, digits) : 0.0;
+   if(!StopsAreValid(symbol, price, sl, tp, err))
+      return(false);
 
    if(InpDryRun)
      {
@@ -404,6 +487,7 @@ bool OpenMarket(const string symbol, const ENUM_ORDER_TYPE type,
 //+------------------------------------------------------------------+
 bool CloseByType(const string symbol, const ENUM_POSITION_TYPE ptype, string &err)
   {
+   ApplyFillingMode(symbol);
    int closed = 0;
    int failed = 0;
    for(int i = PositionsTotal() - 1; i >= 0; i--)
@@ -454,6 +538,8 @@ bool CloseAllOnSymbol(const string symbol, string &err)
          continue;
       if((ulong)PositionGetInteger(POSITION_MAGIC) != InpMagic)
          continue;
+      if(!InpDryRun)
+         ApplyFillingMode(PositionGetString(POSITION_SYMBOL));
       if(InpDryRun)
         {
          Print("DRY RUN would close ticket ", ticket);
@@ -475,10 +561,5 @@ bool CloseAllOnSymbol(const string symbol, string &err)
      }
    Print("Close-all done, count=", closed, " dryRun=", InpDryRun);
    return(true);
-  }
-
-//+------------------------------------------------------------------+
-void OnTrade()
-  {
   }
 //+------------------------------------------------------------------+

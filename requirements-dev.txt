@@ -1,0 +1,4 @@
+# Development / CI only. The local receiver itself needs Python 3.10+ and the stdlib.
+jsonschema>=4.23
+pytest>=8.0
+ruff>=0.8

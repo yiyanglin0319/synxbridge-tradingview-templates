@@ -18,3 +18,9 @@ venv/
 Thumbs.db
 .env
 .env.*
+
+# Test / lint caches
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/

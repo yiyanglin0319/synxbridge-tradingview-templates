@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/yiyanglin0319/synxbridge-tradingview-templates/blob/main/schema/alert.schema.json",
+  "title": "Local TradingView-style alert message",
+  "description": "Educational alert JSON used by the local demo receiver and EA. Placeholders such as YOUR_LOCAL_SECRET and {{ticker}} are allowed. This is not a SynxBridge production API schema.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["secret", "action"],
+  "properties": {
+    "secret": {
+      "type": "string",
+      "minLength": 1,
+      "description": "A password you invent for local testing. Never use a production webhook secret."
+    },
+    "symbol": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Broker symbol, or a TradingView placeholder such as {{ticker}}."
+    },
+    "action": {
+      "type": "string",
+      "enum": ["buy", "sell", "close_buy", "close_sell", "close_all", "reverse_buy", "reverse_sell"]
+    },
+    "lots": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 100,
+      "description": "Volume in lots. Required for entries and reverse actions."
+    },
+    "sl": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Optional stop loss, in broker points, in this demo."
+    },
+    "tp": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Optional take profit, in broker points, in this demo."
+    },
+    "account": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Optional. If set, the demo EA compares it with the terminal login. Do not put a real login in a shared file."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "enum": ["buy", "sell", "reverse_buy", "reverse_sell"]
+          }
+        },
+        "required": ["action"]
+      },
+      "then": {
+        "required": ["symbol", "lots"]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "enum": ["close_buy", "close_sell"]
+          }
+        },
+        "required": ["action"]
+      },
+      "then": {
+        "required": ["symbol"]
+      }
+    }
+  ]
+}

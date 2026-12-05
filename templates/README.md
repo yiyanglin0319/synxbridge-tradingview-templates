@@ -1,8 +1,15 @@
 # Field notes
 
 These templates use the public field names from the SynxBridge user guide
-example: secret, symbol, action, lots, sl, tp. An optional account field may
-be added if you want the local EA to compare it with the terminal login.
+example: `secret`, `symbol`, `action`, `lots`, `sl`, `tp`. An optional
+`account` field may be added if you want the local EA to compare it with
+the terminal login.
+
+They are validated by `schema/alert.schema.json`:
+
+```bash
+python3 tools/validate_templates.py
+```
 
 Placeholders only:
 
